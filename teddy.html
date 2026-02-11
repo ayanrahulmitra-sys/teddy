@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teddy Rush 🧸💖</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&family=Pacifico&display=swap" rel="stylesheet">
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: linear-gradient(135deg, #f8d7da, #f5c2c7);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 20px;
+  font-family: 'Poppins', sans-serif;
+}
+
+#gameContainer {
+  width: 100%;
+  max-width: 360px;
+  height: 600px;
+  background: linear-gradient(to bottom, #ffd6e0, #ff9eb5);
+  border-radius: 25px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 25px 50px rgba(0,0,0,0.15);
+}
+
+/* START SCREEN */
+#startScreen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, #ffc2d1, #ff8fab);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 30px;
+  border-radius: 25px;
+  z-index: 10;
+}
+
+#startScreen h2 {
+  font-family: 'Pacifico', cursive;
+  font-size: 30px;
+  color: #9d0208;
+  margin-bottom: 15px;
+}
+
+#startScreen p {
+  font-size: 15px;
+  color: #5f0f40;
+  line-height: 1.6;
+  margin-bottom: 25px;
+}
+
+button {
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 600;
+  border: none;
+  border-radius: 30px;
+  background: linear-gradient(to right, #ff0055, #ff3366);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(255,0,85,0.4);
+}
+
+/* GAME UI */
+#scoreBoard {
+  position: absolute;
+  top: 15px;
+  width: 100%;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: #b0003a;
+}
+
+#lives {
+  position: absolute;
+  top: 45px;
+  width: 100%;
+  text-align: center;
+  font-size: 20px;
+}
+
+#teddy {
+  position: absolute;
+  bottom: 15px;
+  left: 140px;
+  font-size: 55px;
+}
+
+.item {
+  position: absolute;
+  font-size: 26px;
+}
+
+#finalMessage {
+  position: absolute;
+  top: 35%;
+  left: 10%;
+  width: 80%;
+  text-align: center;
+  font-size: 18px;
+  color: #800f2f;
+  display: none;
+  line-height: 1.6;
+}
+</style>
+</head>
+
+<body>
+
+<div id="gameContainer">
+
+  <div id="startScreen">
+    <h2>🧸 Teddy Rush 💘</h2>
+    <p>
+      Move the teddy and collect as many hearts as you can.<br><br>
+      After 10 hearts… it gets insanely fast 😈<br><br>
+      Watch out for bombs 💣 (they cost a life!)<br><br>
+      You only get 3 lives ❤️❤️❤️
+    </p>
+    <button id="startBtn">Start Game</button>
+  </div>
+
+  <div id="scoreBoard">Hearts: <span id="score">0</span></div>
+  <div id="lives">❤️❤️❤️</div>
+  <div id="finalMessage"></div>
+  <div id="teddy">🧸</div>
+</div>
+
+<script>
+const container = document.getElementById("gameContainer");
+const teddy = document.getElementById("teddy");
+const scoreDisplay = document.getElementById("score");
+const livesDisplay = document.getElementById("lives");
+const finalMessage = document.getElementById("finalMessage");
+const startScreen = document.getElementById("startScreen");
+const startBtn = document.getElementById("startBtn");
+
+let score = 0;
+let lives = 3;
+let speed = 3;        // 50% faster start
+let spawnRate = 700;
+let gameRunning = false;
+let spawnTimeout;
+let audioCtx;
+
+/* SOUND */
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+function playTone(type, startFreq, endFreq, duration) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(startFreq, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + duration);
+
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function playCollect() { playTone("triangle", 700, 900, 0.08); }
+function playBomb() { playTone("sawtooth", 300, 80, 0.4); }
+function playGameOver() { playTone("square", 500, 100, 2); }
+
+/* START */
+startBtn.addEventListener("click", () => {
+  initAudio();
+  startScreen.style.display = "none";
+  resetGame();
+  gameRunning = true;
+  spawnLoop();
+});
+
+function resetGame() {
+  score = 0;
+  lives = 3;
+  speed = 3;
+  spawnRate = 700;
+  scoreDisplay.innerText = score;
+  livesDisplay.innerText = "❤️❤️❤️";
+  finalMessage.style.display = "none";
+}
+
+/* Movement */
+document.addEventListener("mousemove", e => moveTeddy(e.clientX));
+document.addEventListener("touchmove", e => moveTeddy(e.touches[0].clientX));
+
+function moveTeddy(x) {
+  if (!gameRunning) return;
+  const rect = container.getBoundingClientRect();
+  let newX = x - rect.left - 25;
+  newX = Math.max(0, Math.min(rect.width - 50, newX));
+  teddy.style.left = newX + "px";
+}
+
+/* Game Objects */
+function createObject() {
+  if (!gameRunning) return;
+
+  const item = document.createElement("div");
+  item.classList.add("item");
+
+  const isBomb = score >= 10 && Math.random() < 0.25;
+  item.innerHTML = isBomb ? "💣" : "💖";
+  item.dataset.type = isBomb ? "bomb" : "heart";
+
+  item.style.left = Math.random() * 320 + "px";
+  item.style.top = "0px";
+  container.appendChild(item);
+
+  let fall = setInterval(() => {
+    let top = parseInt(item.style.top);
+    item.style.top = top + speed + "px";
+
+    const itemRect = item.getBoundingClientRect();
+    const teddyRect = teddy.getBoundingClientRect();
+
+    if (
+      itemRect.bottom >= teddyRect.top &&
+      itemRect.left < teddyRect.right &&
+      itemRect.right > teddyRect.left
+    ) {
+      if (item.dataset.type === "heart") {
+        score++;
+        scoreDisplay.innerText = score;
+        playCollect();
+
+        if (score === 10) {
+          speed = 7;
+          spawnRate = 450;
+        }
+
+        if (score === 18) {
+          speed = 10;
+          spawnRate = 300;
+        }
+
+      } else {
+        lives--;
+        livesDisplay.innerText = "❤️".repeat(lives);
+        playBomb();
+      }
+
+      item.remove();
+      clearInterval(fall);
+
+      if (lives <= 0) endGame();
+    }
+
+    if (top > 600) {
+      item.remove();
+      clearInterval(fall);
+    }
+
+  }, 20);
+}
+
+function endGame() {
+  gameRunning = false;
+  clearTimeout(spawnTimeout);
+  playGameOver();
+
+  finalMessage.style.display = "block";
+  finalMessage.innerHTML =
+    "You caught " + score + " hearts 💘<br><br>" +
+    "That’s how many reasons I love you.<br>" +
+    "Happy Teddy Day 🧸💕<br><br>" +
+    "<button onclick='location.reload()'>Play Again</button>";
+}
+
+function spawnLoop() {
+  if (!gameRunning) return;
+  createObject();
+  spawnTimeout = setTimeout(spawnLoop, spawnRate);
+}
+</script>
+
+</body>
+</html>
